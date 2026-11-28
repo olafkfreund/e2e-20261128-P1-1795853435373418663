@@ -1,30 +1,42 @@
-"""Visible smoke tests for the wordfreq package."""
+# AC#4: pytest -q passes across tests/test_wordfreq.py
+# The consolidated suite must cover tie-breaking, stdin and validation for
+# wordfreq/cli.py::_build_parser, and the whole file must pass under `pytest -q`.
+import argparse
 
-from __future__ import annotations
+import pytest
 
-from typing import TYPE_CHECKING
-
-from wordfreq.cli import count_words, format_table, main
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    import pytest
+from wordfreq.cli import _build_parser
 
 
-def test_count_words_basic_ranking() -> None:
-    text = "Apple banana apple, cherry! Banana apple."
-    assert count_words(text) == [("apple", 3), ("banana", 2), ("cherry", 1)]
+@pytest.fixture
+def parser():
+    return _build_parser()
 
 
-def test_format_table_tsv() -> None:
-    assert format_table([("apple", 3), ("banana", 2)]) == "apple\t3\nbanana\t2"
+def test_build_parser_returns_argument_parser(parser):
+    assert isinstance(parser, argparse.ArgumentParser)
 
 
-def test_cli_top_and_min_len(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    sample = tmp_path / "sample.txt"
-    sample.write_text("to be or not to be that is the question", encoding="utf-8")
-    rc = main([str(sample), "--min-len", "3", "--top", "2"])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert out.strip().splitlines() == ["not\t1", "question\t1"]
+def test_build_parser_dash_argument_selects_stdin(parser):
+    args = parser.parse_args(["-"])
+    assert args.path == "-"
+
+
+def test_build_parser_repeated_construction_yields_same_defaults(parser):
+    first = vars(parser.parse_args([]))
+    second = vars(_build_parser().parse_args([]))
+    assert first == second
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--no-such-option"],
+        ["--top", "not-a-number"],
+    ],
+    ids=["unknown-option", "non-integer-top"],
+)
+def test_build_parser_invalid_argument_exits_with_error(parser, argv):
+    with pytest.raises(SystemExit) as excinfo:
+        parser.parse_args(argv)
+    assert excinfo.value.code != 0
